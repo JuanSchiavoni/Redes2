@@ -8,6 +8,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <arpa/inet.h>
 
 void handle_USER(const char *args) {
   ftp_session_t *sess = session_get();
@@ -73,10 +74,45 @@ void handle_TYPE(const char *args) {
 
 void handle_PORT(const char *args) {
   ftp_session_t *sess = session_get();
-  (void)args;
-  (void)sess;
 
-  // Placeholder
+  if (!sess->logged_in) {
+    safe_dprintf(sess->control_sock, MSG_530);
+    return;
+  }
+
+  if (!args || strlen(args) == 0) {
+    safe_dprintf(sess->control_sock, MSG_501);
+    return;
+  }
+
+  unsigned int h1, h2, h3, h4, p1, p2;
+  if (sscanf(args, "%u,%u,%u,%u,%u,%u", &h1, &h2, &h3, &h4, &p1, &p2) != 6) {
+    safe_dprintf(sess->control_sock, MSG_501);
+    return;
+  }
+
+  if (h1 > 255 || h2 > 255 || h3 > 255 || h4 > 255 || p1 > 255 || p2 > 255) {
+    safe_dprintf(sess->control_sock, MSG_501);
+    return;
+  }
+
+  // Close previous data connection if any
+  if (sess->data_sock >= 0) {
+    close_fd(sess->data_sock, "previous data socket");
+    sess->data_sock = -1;
+  }
+
+  // Build client data address
+  char ip_str[16];
+  snprintf(ip_str, sizeof(ip_str), "%u.%u.%u.%u", h1, h2, h3, h4);
+  uint16_t port = (p1 << 8) | p2;
+
+  memset(&sess->data_addr, 0, sizeof(sess->data_addr));
+  sess->data_addr.sin_family = AF_INET;
+  sess->data_addr.sin_port = htons(port);
+  inet_pton(AF_INET, ip_str, &sess->data_addr.sin_addr);
+
+  safe_dprintf(sess->control_sock, MSG_200);
 }
 
 void handle_RETR(const char *args) {

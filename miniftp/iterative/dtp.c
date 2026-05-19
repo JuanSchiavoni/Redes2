@@ -1,8 +1,13 @@
 #define _GNU_SOURCE
 #include "dtp.h"
+#include "session.h"
+#include "utils.h"
+#include "responses.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 int check_credentials(char *user, char *pass) {
   FILE *file;
@@ -31,4 +36,26 @@ int check_credentials(char *user, char *pass) {
   fclose(file);
   if (line) free(line);
   return found;
+}
+
+int dtp_open_active(void) {
+  ftp_session_t *sess = session_get();
+
+  int sock = socket(AF_INET, SOCK_STREAM, 0);
+  if (sock < 0) {
+    perror("data socket");
+    safe_dprintf(sess->control_sock, MSG_425);
+    return -1;
+  }
+
+  if (connect(sock, (struct sockaddr *)&sess->data_addr,
+              sizeof(sess->data_addr)) < 0) {
+    perror("data connect");
+    close(sock);
+    safe_dprintf(sess->control_sock, MSG_425);
+    return -1;
+  }
+
+  sess->data_sock = sock;
+  return 0;
 }
